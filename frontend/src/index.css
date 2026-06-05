@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@theme {
+  --shadow-neo: 4px 4px 0 #000;
+  --shadow-neo-lg: 6px 6px 0 #000;
+  --shadow-neo-xl: 8px 8px 0 #000;
+}
+
+@layer base {
+  * { box-sizing: border-box; }
+  body { font-family: 'Inter', Arial, sans-serif; background: #fff; }
+}
+
+@layer components {
+  .neo-card {
+    @apply border-4 border-black shadow-neo bg-white p-4;
+  }
+  .neo-btn {
+    @apply border-4 border-black font-black px-6 py-3
+           shadow-neo transition-all active:translate-x-1 active:translate-y-1
+           active:shadow-none cursor-pointer;
+  }
+  .neo-input {
+    @apply border-4 border-black px-4 py-2 font-medium
+           focus:outline-none focus:ring-0 focus:border-black w-full;
+  }
+}
