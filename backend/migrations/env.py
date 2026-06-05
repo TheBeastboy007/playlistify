@@ -19,9 +19,30 @@ if config.config_file_name is not None:
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
 # target_metadata = None
+import os, sys
+from logging.config import fileConfig
+from sqlalchemy import engine_from_config, pool
+from alembic import context
+ 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ 
 from app.db.base import Base
-from app.models import user, playlist, track, conversion, subscription
+from app.models import user, oauth_account, playlist, conversion  # noqa
+ 
+config = context.config
+if config.config_file_name: fileConfig(config.config_file_name)
 target_metadata = Base.metadata
+ 
+def run_migrations_online() -> None:
+    from app.core.config import settings
+    cfg = config.get_section(config.config_ini_section, {})
+    cfg['sqlalchemy.url'] = settings.DATABASE_URL
+    connectable = engine_from_config(cfg, prefix='sqlalchemy.', poolclass=pool.NullPool)
+    with connectable.connect() as connection:
+        context.configure(connection=connection, target_metadata=target_metadata)
+        with context.begin_transaction(): context.run_migrations()
+ 
+run_migrations_online()
 
 
 # other values from the config, defined by the needs of env.py,
