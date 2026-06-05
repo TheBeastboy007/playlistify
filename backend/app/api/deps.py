@@ -1,3 +1,4 @@
+import uuid
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -12,7 +13,11 @@ async def get_current_user(token: str = Depends(oauth2_scheme),
     payload = decode_token(token)
     user_id = payload.get('sub')
     if not user_id: raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'Invalid token payload')
-    user = db.query(User).filter(User.id == user_id).first()
+    try:
+        uid = uuid.UUID(user_id)
+    except (ValueError, TypeError):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'Invalid token payload')
+    user = db.query(User).filter(User.id == uid).first()
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'User not found or inactive')
     return user

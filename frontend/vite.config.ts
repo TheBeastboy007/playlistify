@@ -1,16 +1,13 @@
-import type { Config } from "tailwindcss";
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import path from "path";
 
-export default {
-  content: ["./index.html", "./src/**/*.{ts,tsx}"],
-  theme: {
-    extend: {
-      fontFamily: { sans: ["Inter", "Arial", "sans-serif"] },
-      boxShadow: {
-        neo: "4px 4px 0 #000",
-        "neo-lg": "6px 6px 0 #000",
-        "neo-xl": "8px 8px 0 #000",
-      },
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
     },
   },
-  plugins: [],
-} satisfies Config;
+});

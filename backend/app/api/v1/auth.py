@@ -64,3 +64,121 @@ async def refresh_token(body: RefreshRequest):
  
 @router.get('/me', response_model=UserResponse)
 async def get_me(current_user: User = Depends(get_current_user)): return current_user
+
+def _oauth_redirect(user: User) -> RedirectResponse:
+    access = create_access_token({'sub': str(user.id)})
+    refresh = create_refresh_token({'sub': str(user.id)})
+    url = (
+        f'{settings.FRONTEND_URL}/oauth-callback'
+        f'?access_token={access}&refresh_token={refresh}'
+    )
+    return RedirectResponse(url)
+
+@router.get('/spotify')
+async def spotify_login(request: Request):
+    state = secrets.token_urlsafe(32)
+    request.session['oauth_state'] = state
+    params = {
+        'client_id': settings.SPOTIFY_CLIENT_ID,
+        'response_type': 'code',
+        'redirect_uri': settings.SPOTIFY_REDIRECT_URI,
+        'scope': (
+            'playlist-read-private playlist-read-collaborative '
+            'playlist-modify-public playlist-modify-private '
+            'user-read-email user-read-private'
+        ),
+        'state': state,
+    }
+    return RedirectResponse(
+        f'https://accounts.spotify.com/authorize?{urlencode(params)}'
+    )
+
+@router.get('/spotify/callback')
+async def spotify_callback(
+    request: Request, code: str, state: str, db: Session = Depends(get_db)
+):
+    if state != request.session.get('oauth_state'):
+        raise HTTPException(400, 'Invalid OAuth state')
+    async with httpx.AsyncClient() as client:
+        token_res = await client.post(
+            'https://accounts.spotify.com/api/token',
+            data={
+                'grant_type': 'authorization_code',
+                'code': code,
+                'redirect_uri': settings.SPOTIFY_REDIRECT_URI,
+            },
+            headers={'Authorization': f'Basic {_spotify_basic()}'},
+        )
+    if token_res.status_code != 200:
+        raise HTTPException(400, 'Spotify token exchange failed')
+    tokens = token_res.json()
+    async with httpx.AsyncClient() as client:
+        profile_res = await client.get(
+            'https://api.spotify.com/v1/me',
+            headers={'Authorization': f"Bearer {tokens['access_token']}"},
+        )
+    profile = profile_res.json()
+    from datetime import datetime, timedelta
+    expires_at = datetime.utcnow() + timedelta(seconds=tokens.get('expires_in', 3600))
+    user = _upsert_oauth(
+        db, 'spotify', profile['id'], tokens['access_token'],
+        tokens.get('refresh_token'), expires_at, tokens.get('scope'),
+        profile.get('email') or f"{profile['id']}@spotify.local",
+        profile.get('display_name') or profile['id'],
+        (profile.get('images') or [{}])[0].get('url'),
+    )
+    return _oauth_redirect(user)
+
+@router.get('/google')
+async def google_login(request: Request):
+    state = secrets.token_urlsafe(32)
+    request.session['oauth_state'] = state
+    params = {
+        'client_id': settings.GOOGLE_CLIENT_ID,
+        'response_type': 'code',
+        'redirect_uri': settings.GOOGLE_REDIRECT_URI,
+        'scope': 'openid email profile https://www.googleapis.com/auth/youtube',
+        'access_type': 'offline',
+        'prompt': 'consent',
+        'state': state,
+    }
+    return RedirectResponse(
+        f'https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}'
+    )
+
+@router.get('/google/callback')
+async def google_callback(
+    request: Request, code: str, state: str, db: Session = Depends(get_db)
+):
+    if state != request.session.get('oauth_state'):
+        raise HTTPException(400, 'Invalid OAuth state')
+    async with httpx.AsyncClient() as client:
+        token_res = await client.post(
+            'https://oauth2.googleapis.com/token',
+            data={
+                'grant_type': 'authorization_code',
+                'code': code,
+                'redirect_uri': settings.GOOGLE_REDIRECT_URI,
+                'client_id': settings.GOOGLE_CLIENT_ID,
+                'client_secret': settings.GOOGLE_CLIENT_SECRET,
+            },
+        )
+    if token_res.status_code != 200:
+        raise HTTPException(400, 'Google token exchange failed')
+    tokens = token_res.json()
+    async with httpx.AsyncClient() as client:
+        profile_res = await client.get(
+            'https://www.googleapis.com/oauth2/v2/userinfo',
+            headers={'Authorization': f"Bearer {tokens['access_token']}"},
+        )
+    profile = profile_res.json()
+    from datetime import datetime, timedelta
+    expires_at = datetime.utcnow() + timedelta(seconds=tokens.get('expires_in', 3600))
+    user = _upsert_oauth(
+        db, 'youtube', profile['id'], tokens['access_token'],
+        tokens.get('refresh_token'), expires_at, tokens.get('scope'),
+        profile.get('email') or f"{profile['id']}@google.local",
+        profile.get('name') or profile['id'],
+        profile.get('picture'),
+    )
+    return _oauth_redirect(user)
